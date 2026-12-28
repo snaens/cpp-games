@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <cmath>
 #include <ncurses.h>
 #include <string>
 #include <unistd.h>
@@ -21,11 +22,20 @@
 
 using namespace std;
 
-#define POOL_DEPTH 50
 #define NUM_BUCKETS 5
 #define BUCKET_DEPTH 5
-constexpr char *CHIP_CHARS[6] = {"  ", "xx", "XX", "%%", "$$", "!!"};
+constexpr char *CHIP_CHARS[6] = {"  ", "()", "∇Δ", "≪≫", "::", "⟨⟩"};
 
+// player action states
+enum state {
+  STATE_BUCKETSEL,
+  STATE_CHIPSEL,
+  STATE_CHIPSHIFT
+}
+state = STATE_BUCKETSEL;
+
+
+// buckets to select chips from
 struct bucket {
   bool is_empty = true;
   int chips[BUCKET_DEPTH]{};
@@ -34,6 +44,14 @@ bucket buckets[NUM_BUCKETS];
 
 enum bucketprint_mode { BKP_NORMAL, BKP_SELECT_BUCKET, BKP_SELECT_CHIPS };
 
+// leftover chips from bucket selection land in the pool
+// (which essentially acts as another bucket)
+vector<int> pool;
+
+// player boards
+// chipfield is a 5x5 matrix, using all tiles in a striped pattern, fields of which are filled whenever a shiftfield fills
+// shiftfields have lengths in a gradient pattern from 1..5 and may only contain one tile type
+// for brevity shiftfields are inplemented with via "token * n_amount" (encoded as pair)
 struct playerboard {
   pair<int, int> shiftfield[5];
   int chipfield[5][5]{};
@@ -43,7 +61,6 @@ vector<playerboard> playerboards;
 // Source - https://stackoverflow.com/a/707426
 // Posted by Lara Bailey, modified by community. See post 'Timeline' for change
 // history Retrieved 2026-08-05, License - CC BY-SA 2.5
-
 int wrap(int kX, int const kLowerBound, int const kUpperBound) {
   int range_size = kUpperBound - kLowerBound + 1;
 
@@ -93,14 +110,14 @@ void draw_buckets(bucketprint_mode mode, int bketsel, int chipsel = 0) {
   }
 }
 
-//            ┌──┐ ┌──┬──┬──┬──┬──┐\n
-//            │%s│→│%s│%s│%s│%s│%s│\n
-//         ┌──┼──┤ ├──┼──┼──┼──┼──┤\n
-//         │%s│%s│→│%s│%s│%s│%s│%s│\n
-//      ┌──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
-//      │%s│%s│%s│→│%s│%s│%s│%s│%s│\n
-//   ┌──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
-//   │%s│%s│%s│%s│→│%s│%s│%s│%s│%s│\n
+//             ┌──┐ ┌──┬──┬──┬──┬──┐\n
+//             │%s│→│%s│%s│%s│%s│%s│\n
+//          ┌──┼──┤ ├──┼──┼──┼──┼──┤\n
+//          │%s│%s│→│%s│%s│%s│%s│%s│\n
+//       ┌──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
+//       │%s│%s│%s│→│%s│%s│%s│%s│%s│\n
+//    ┌──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
+//    │%s│%s│%s│%s│→│%s│%s│%s│%s│%s│\n
 // ┌──┼──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
 // │%s│%s│%s│%s│%s│→│%s│%s│%s│%s│%s│\n
 // └──┴──┴──┴──┴──┘ └──┴──┴──┴──┴──┘\n
@@ -167,6 +184,61 @@ void draw_bar(int players, int player_now = -1) {
   attroff(COLOR_PAIR(1));
 }
 
+void draw_helpbar(enum state gamestate) {
+  // Entries of help bar, contain hotkey and description
+  const int entry_maxlen = 17;
+  const int hotkey_maxlen = 1;
+  const int text_maxlen = entry_maxlen - (hotkey_maxlen + 2);
+  // eg.: q quit          ↑ up            ↓ down
+  // +2: spacing between elements + between hotkey & text
+
+  typedef std::pair<string, string> Entry;
+  std::vector<Entry> entries;
+
+  entries.push_back(Entry("q", "Quit"));
+  switch (gamestate) {
+    case STATE_BUCKETSEL:
+      entries.push_back(Entry("←", "Move left"));
+      entries.push_back(Entry("→", "Move right"));
+      entries.push_back(Entry("↑", "Select bucket"));
+      break;
+    case STATE_CHIPSEL:
+      entries.push_back(Entry("←", "Move left"));
+      entries.push_back(Entry("→", "Move right"));
+      entries.push_back(Entry("↓", "Unselect bucket"));
+      entries.push_back(Entry("␣", "Select chips"));
+      break;
+    case STATE_CHIPSHIFT:
+      entries.push_back(Entry("↑", "Move up"));
+      entries.push_back(Entry("↓", "Move down"));
+      entries.push_back(Entry("␣", "Shift chip in"));
+      break;
+  }
+
+  // how many Entries fit in a line (fixed entry length) [floor'd, wrap at this value]
+  unsigned int max_entries_per_line = std::floor(getmaxx(stdscr) / entry_maxlen);
+  // how many lines will we need for x entries at n entries/line + 1 spacer line [ceil'd, offset height by this]
+  unsigned int start_y = getmaxy(stdscr) - (std::ceil(entries.size() / max_entries_per_line) + 1);
+  unsigned int y = start_y, ntry_ctr = 0, x = 0;
+  for (auto entry: entries) {
+    // increment rows
+    if (ntry_ctr >= max_entries_per_line) {
+      y++;
+      ntry_ctr = 0;
+      x = 0;
+    }
+    // inverted - print hotkey
+    attron(COLOR_PAIR(1));
+    mvprintw(y, x, entry.first.c_str(), stdscr);
+    attroff(COLOR_PAIR(1));
+    x += hotkey_maxlen + 1;
+    // regular - print description
+    mvprintw(y, x, entry.second.c_str(), stdscr);
+    x += text_maxlen + 1;
+    ntry_ctr++;
+  }
+}
+
 int main() {
   int player_count = 0;
   while (player_count < 2) {
@@ -180,6 +252,7 @@ int main() {
   raw();
   keypad(stdscr, TRUE);
   noecho();
+  curs_set(0);
   start_color();
 
   init_pair(1, COLOR_BLACK, COLOR_WHITE);   // inverted
@@ -208,26 +281,20 @@ int main() {
     playerboards.push_back(pb);
   }
 
-  enum state {
-    STATE_BUCKETSEL,
-    STATE_CHIPSEL,
-    STATE_CHIPSHIFT
-  } state = STATE_BUCKETSEL;
-
   // begin game!
   int c;
   int bucketsel = 2, chipsel = 2, shiftsel = 2;
-  while ((c = getch()) != 'q') {
-
+  do {
   statemachine:
+    clear();
     // usleep(500000);
-    switch (state) {
+  switch (state) {
     case STATE_BUCKETSEL:
       if (c == KEY_LEFT)
         bucketsel--;
       if (c == KEY_RIGHT)
         bucketsel++;
-      if (c == KEY_ENTER || c == KEY_UP) {
+      if (c == '\n' || c == ' ' || c == KEY_UP) {
         state = STATE_CHIPSEL;
         goto statemachine;
       }
@@ -244,7 +311,7 @@ int main() {
         state = STATE_BUCKETSEL;
         goto statemachine;
       }
-      if (c == '\n') {
+      if (c == '\n' || c == ' ') {
         state = STATE_CHIPSHIFT;
         goto statemachine;
       }
@@ -264,6 +331,7 @@ int main() {
       draw_playerboard(0, shiftsel);
       break;
     }
+    draw_helpbar(state);
 
     // draw_playerboard(0);
 
@@ -271,6 +339,6 @@ int main() {
     // //  for(int player = 1; player <= player_count; player++) {
 
     //  }
-  }
+  } while ((c = getch()) != 'q');
   endwin();
 }
