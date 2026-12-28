@@ -25,6 +25,7 @@ using namespace std;
 #define NUM_BUCKETS 5
 #define BUCKET_DEPTH 5
 constexpr char *CHIP_CHARS[6] = {"  ", "()", "∇Δ", "≪≫", "::", "⟨⟩"};
+typedef int Chip;
 
 // player action states
 enum state {
@@ -38,21 +39,21 @@ state = STATE_BUCKETSEL;
 // buckets to select chips from
 struct bucket {
   bool is_empty = true;
-  int chips[BUCKET_DEPTH]{};
+  Chip chips[BUCKET_DEPTH]{};
 };
 bucket buckets[NUM_BUCKETS];
 
 // leftover chips from bucket selection land in the pool
 // (which essentially acts as another bucket)
-vector<int> pool;
+vector<Chip> pool;
 
 // player boards
 // chipfield is a 5x5 matrix, using all tiles in a striped pattern, fields of which are filled whenever a shiftfield fills
 // shiftfields have lengths in a gradient pattern from 1..5 and may only contain one tile type
 // for brevity shiftfields are inplemented with via "token * n_amount" (encoded as pair)
 struct playerboard {
-  pair<int, int> shiftfield[5];
-  int chipfield[5][5]{};
+  pair<Chip, int> shiftfield[5];
+  Chip chipfield[5][5]{};
 };
 vector<playerboard> playerboards;
 
@@ -121,9 +122,10 @@ void draw_buckets(int bketsel, int chipsel = 0) {
 // └──┴──┴──┴──┴──┘ └──┴──┴──┴──┴──┘\n
 void draw_playerboard(int index, int select = -1) {
   int yoffset = 11, xoffset = 2;
+  // board: 16c wide, 11c high
 
-  for (int i = 0; i < 5; i++) // 5 data rows
-    for (int j = 0; j <= i; j++) {
+  for (int i = 0; i < 5; i++) // 5 shift rows
+    for (int j = 0; j <= i; j++) { // i shift columns
       // shiftfield data columns
       if (j == 0)
         mvprintw(yoffset + (2 * i), xoffset + 13 - (3 * j),
@@ -131,7 +133,7 @@ void draw_playerboard(int index, int select = -1) {
       else
         mvprintw(yoffset + (2 * i), xoffset + 13 - (3 * j), "──┼");
       if (select == i)
-        mvprintw(yoffset + 1 + (2 * i), xoffset + 10 - (3 * j), "➽ ");
+        mvprintw(yoffset + 1 + (2 * i), xoffset + 10 - (3 * j), " ➽");
       else
         mvprintw(yoffset + 1 + (2 * i), xoffset + 10 - (3 * j), "  ");
       mvprintw(yoffset + (2 * i), xoffset + 12 - (3 * j), "┌");
