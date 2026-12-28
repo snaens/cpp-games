@@ -11,123 +11,266 @@
 > xxxxx xxxxx
 */
 #include <cstdio>
-#include <stdlib.h>
-#include <time.h>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <ncurses.h>
+#include <string>
+#include <unistd.h>
+#include <vector>
 
 using namespace std;
 
 #define POOL_DEPTH 50
 #define NUM_BUCKETS 5
 #define BUCKET_DEPTH 5
-const char CHIP_CHARS[5] = {'#','X','%','$','!'};
-
+constexpr char *CHIP_CHARS[6] = {"  ", "xx", "XX", "%%", "$$", "!!"};
 
 struct bucket {
-  bool is_empty;
-  string chips[BUCKET_DEPTH];
+  bool is_empty = true;
+  int chips[BUCKET_DEPTH]{};
 };
-
 bucket buckets[NUM_BUCKETS];
 
-enum bketprnt_mode {
-  BKP_NORMAL,
-  BKP_SELECT_BUCKET,
-  BKP_SELECT_CHIPS
+enum bucketprint_mode { BKP_NORMAL, BKP_SELECT_BUCKET, BKP_SELECT_CHIPS };
+
+struct playerboard {
+  pair<int, int> shiftfield[5];
+  int chipfield[5][5]{};
 };
+vector<playerboard> playerboards;
 
-void print_buckets(bketprnt_mode mode, int bketsel, char chipsel) {
-  // boxes around buckets + selector
-  for(int i = 0; i < NUM_BUCKETS; i++)
-    printf("┌─────┐ ");
-  printf("\n");
-  for(int i = 0; i < NUM_BUCKETS; i++) {
-    printf("│");
-    for(int j = 0; j < BUCKET_DEPTH; j++)
-      printf("%c", buckets[i].chips[j]);
-    printf("│ ");
-  }
+// Source - https://stackoverflow.com/a/707426
+// Posted by Lara Bailey, modified by community. See post 'Timeline' for change
+// history Retrieved 2026-08-05, License - CC BY-SA 2.5
 
-  printf("\n");
-  for(int i = 0; i < NUM_BUCKETS; i++) {
-    if(mode == BKP_SELECT_CHIPS && i == bketsel) {
-      printf("└");
-      for(int b = 0; b < BUCKET_DEPTH; b++)
-        printf(buckets[bketsel].chips[b] == chipsel ? "^" : "─");
-      printf("┘ ");
-    } else
-      printf("└─────┘ ");
-  }
+int wrap(int kX, int const kLowerBound, int const kUpperBound) {
+  int range_size = kUpperBound - kLowerBound + 1;
 
-  printf("\n");
-  if(mode != BKP_NORMAL) {
-    for(int l = 0; l < bketsel; l++)
-      printf("        ");
-    printf("  ^^^\n");
-  } else
-    printf("\n");
+  if (kX < kLowerBound)
+    kX += range_size * ((kLowerBound - kX) / range_size + 1);
 
-  printf("\n");
+  return kLowerBound + (kX - kLowerBound) % range_size;
 }
 
-void print_playerboard(char playerboard[5][10] ) {
-  printf("        ┌─┐ ┌─┬─┬─┬─┬─┐\n"
-         "        │%c│→│%c│%c│%c│%c│%c│\n"
-         "      ┌─┼─┤ ├─┼─┼─┼─┼─┤\n"
-         "      │%c│%c│→│%c│%c│%c│%c│%c│\n"
-         "    ┌─┼─┼─┤ ├─┼─┼─┼─┼─┤\n"
-         "    │%c│%c│%c│→│%c│%c│%c│%c│%c│\n"
-         "  ┌─┼─┼─┼─┤ ├─┼─┼─┼─┼─┤\n"
-         "  │%c│%c│%c│%c│→│%c│%c│%c│%c│%c│\n"
-         "┌─┼─┼─┼─┼─┤ ├─┼─┼─┼─┼─┤\n"
-         "│%c│%c│%c│%c│%c│→│%c│%c│%c│%c│%c│\n"
-         "└─┴─┴─┴─┴─┘ └─┴─┴─┴─┴─┘\n",
-                                                                                 playerboard[0][4], playerboard[0][5],playerboard[0][6],playerboard[0][7],playerboard[0][8],playerboard[0][9],
-                                                               playerboard[1][3],playerboard[1][4], playerboard[1][5],playerboard[1][6],playerboard[1][7],playerboard[1][8],playerboard[1][9],
-                                             playerboard[2][2],playerboard[2][3],playerboard[2][4], playerboard[2][5],playerboard[2][6],playerboard[2][7],playerboard[2][8],playerboard[2][9],
-                           playerboard[3][1],playerboard[3][2],playerboard[3][3],playerboard[3][4], playerboard[3][5],playerboard[3][6],playerboard[3][7],playerboard[3][8],playerboard[3][9],
-         playerboard[4][4],playerboard[4][1],playerboard[4][2],playerboard[4][3],playerboard[4][4], playerboard[4][5],playerboard[4][6],playerboard[4][7],playerboard[4][8],playerboard[4][9]);
+void draw_buckets(bucketprint_mode mode, int bketsel, int chipsel = 0) {
+  int yoffset = 1, xoffset = 2;
+
+  // boxes around buckets + selector
+  for (int i = 0; i < NUM_BUCKETS; i++) {
+    int spc = 14 * i; // spacing
+    mvaddstr(yoffset, xoffset + spc, "┌");
+    mvaddstr(yoffset + 1, xoffset + spc, "│");
+    mvaddstr(yoffset + 2, xoffset + spc, "└");
+    mvaddstr(yoffset, xoffset + 1 + spc + 2 * BUCKET_DEPTH, "┐");
+    mvaddstr(yoffset + 1, xoffset + 1 + spc + 2 * BUCKET_DEPTH, "│");
+    mvaddstr(yoffset + 2, xoffset + 1 + spc + 2 * BUCKET_DEPTH, "┘");
+
+    for (int j = 0; j < BUCKET_DEPTH; j++) {
+      mvaddstr(yoffset, xoffset + 1 + (2 * j) + spc, "──");
+      attron(COLOR_PAIR(buckets[i].chips[j] + 1));
+      mvprintw(yoffset + 1, xoffset + 1 + (2 * j) + spc, "%s",
+               CHIP_CHARS[buckets[i].chips[j]]);
+      attroff(COLOR_PAIR(buckets[i].chips[j] + 1));
+
+      if (mode == BKP_SELECT_CHIPS &&
+          buckets[i].chips[j] == buckets[i].chips[chipsel] && bketsel == i) {
+        if (j == chipsel) { // highlight pointer
+          attron(COLOR_PAIR(7));
+          mvaddstr(yoffset + 2, xoffset + 1 + (2 * j) + spc, "^^");
+          attroff(COLOR_PAIR(7));
+        } else
+          mvaddstr(yoffset + 2, xoffset + 1 + (2 * j) + spc, "^^");
+      } else
+        mvaddstr(yoffset + 2, xoffset + 1 + (2 * j) + spc, "──");
+    }
+    if (mode == BKP_SELECT_BUCKET && bketsel == i)
+      mvaddstr(yoffset + 3, xoffset + spc, "  ←^^^^^^→");
+    else if (mode == BKP_SELECT_CHIPS && bketsel == i)
+      mvaddstr(yoffset + 3, xoffset + spc, "   ^^^^^^ ");
+    else
+      mvaddstr(yoffset + 3, xoffset + spc, "          ");
+  }
+}
+
+//            ┌──┐ ┌──┬──┬──┬──┬──┐\n
+//            │%s│→│%s│%s│%s│%s│%s│\n
+//         ┌──┼──┤ ├──┼──┼──┼──┼──┤\n
+//         │%s│%s│→│%s│%s│%s│%s│%s│\n
+//      ┌──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
+//      │%s│%s│%s│→│%s│%s│%s│%s│%s│\n
+//   ┌──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
+//   │%s│%s│%s│%s│→│%s│%s│%s│%s│%s│\n
+// ┌──┼──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
+// │%s│%s│%s│%s│%s│→│%s│%s│%s│%s│%s│\n
+// └──┴──┴──┴──┴──┘ └──┴──┴──┴──┴──┘\n
+void draw_playerboard(int index, int select = -1) {
+  int yoffset = 11, xoffset = 2;
+
+  for (int i = 0; i < 5; i++) // 5 data rows
+    for (int j = 0; j <= i; j++) {
+      // shiftfield data columns
+      if (j == 0)
+        mvprintw(yoffset + (2 * i), xoffset + 13 - (3 * j),
+                 (i == 0) ? "──┐" : "──┤");
+      else
+        mvprintw(yoffset + (2 * i), xoffset + 13 - (3 * j), "──┼");
+      if (select == i)
+        mvprintw(yoffset + 1 + (2 * i), xoffset + 10 - (3 * j), "➽ ");
+      else
+        mvprintw(yoffset + 1 + (2 * i), xoffset + 10 - (3 * j), "  ");
+      mvprintw(yoffset + (2 * i), xoffset + 12 - (3 * j), "┌");
+      mvprintw(yoffset + 1 + (2 * i), xoffset + 12 - (3 * j), "│  │");
+      if (playerboards[index].shiftfield[i].first > 0) {
+        attron(COLOR_PAIR(playerboards[index].shiftfield[i].first + 1));
+        mvprintw(yoffset + 1 + (2 * i), xoffset + 13 - (3 * j), "%s",
+                 CHIP_CHARS[playerboards[index].shiftfield[i].first]);
+        attroff(COLOR_PAIR(playerboards[index].shiftfield[i].first + 1));
+      }
+    }
+  // lazy fix
+  mvprintw(yoffset + 10, xoffset, "└──┴──┴──┴──┴──┘");
+
+  for (int i = 0; i < 5; i++) // 5 data rows
+    mvprintw(yoffset + 1 + (2 * i), xoffset + 16, "→");
+
+  for (int i = 0; i < 5; i++) { // 5 data rows
+    if (i != 0)
+      mvprintw(yoffset + (2 * i), xoffset + 17, "├──┼──┼──┼──┼──┤");
+    for (int j = 0; j < 5; j++) {
+      // chipfield data columns
+      mvprintw(yoffset + 1 + (2 * i), xoffset + 17 + (3 * j), "│  │");
+      if (playerboards[index].chipfield[i][j] > 0) {
+        attron(COLOR_PAIR(playerboards[index].chipfield[i][j] + 1));
+        mvprintw(yoffset + 1 + (2 * i), xoffset + 18 + (3 * j), "%s",
+                 CHIP_CHARS[playerboards[index].chipfield[i][j]]);
+        attroff(COLOR_PAIR(playerboards[index].chipfield[i][j] + 1));
+      }
+    }
+  }
+  mvprintw(yoffset, xoffset + 17, "┌──┬──┬──┬──┬──┐");
+  mvprintw(yoffset + 10, xoffset + 17, "└──┴──┴──┴──┴──┘");
 }
 
 // randomly fill buckets from pool
-void fill_buckets() {
-  
+void fill_buckets() {}
+
+void draw_bar(int players, int player_now = -1) {
+  attron(COLOR_PAIR(1));
+  string text = to_string(players) + " Players";
+  if (player_now != -1)
+    text.append(" || Curr Player " + to_string(player_now));
+  string str(getmaxx(stdscr) - text.length(), ' ');
+
+  str.insert((getmaxx(stdscr) - text.length()) / 2, text);
+  mvprintw(0, 0, str.c_str(), players);
+  attroff(COLOR_PAIR(1));
 }
 
 int main() {
-  for(int i = 0; i < NUM_BUCKETS; i++)
-    for(int j = 0; j < BUCKET_DEPTH; j++)
-      buckets[i].chips[j] = CHIP_CHARS[0];
-
-  printf("How many Players? ");
   int player_count = 0;
-  scanf("%d", &player_count);
+  while (player_count < 2) {
+    printf("How many Players? ");
+    scanf("%d", &player_count);
+  }
+  srand(time(nullptr));
 
-  char board[player_count][5][10];
-  for(int i = 0; i < player_count; i++)
-    for(int j = 0; j < 5; j++)
-      for(int k = 0; k < 10; k++)
-        if(k < 5)
-          board[i][j][k] = ' ';
-        else
-          board[i][j][k] = CHIP_CHARS[(j+k) % 5];
+  setlocale(LC_ALL, ""); // fixes box chars
+  initscr();
+  raw();
+  keypad(stdscr, TRUE);
+  noecho();
+  start_color();
 
-  while(getchar() != '\n')
-  ;
+  init_pair(1, COLOR_BLACK, COLOR_WHITE);   // inverted
+  init_pair(2, COLOR_BLACK, COLOR_GREEN);   // tile 1
+  init_pair(3, COLOR_WHITE, COLOR_RED);     // tile 2
+  init_pair(4, COLOR_BLACK, COLOR_YELLOW);  // tile 3
+  init_pair(5, COLOR_WHITE, COLOR_MAGENTA); // tile 4
+  init_pair(6, COLOR_WHITE, COLOR_CYAN);    // tile 5
+  init_pair(7, COLOR_YELLOW, COLOR_BLACK);  // highlighter
 
-  // das Spiel beginnt!
-//  for(int player = 1; player <= player_count; player++) {
-    // bucket stage
-    int bketsel = 2;
-    char c = 0;
-    do {
-      print_buckets(BKP_SELECT_BUCKET, bketsel, 1);
-      c = getchar();
-    } while(c != '\n');
-    do {
-      print_buckets(BKP_SELECT_CHIPS, bketsel, '#');
-      c = getchar();
-    } while(c != '\n');
-    print_playerboard(board[0]);
-    
-//  }
+  draw_bar(player_count);
+
+  // zero all board data
+  for (auto &bucket : buckets)
+    for (auto &chip : bucket.chips)
+      chip = rand() % 5 + 1;
+
+  for (int i = 0; i < player_count; i++) {
+    playerboard pb;
+    for (int j = 0; j < 5; j++) {
+      pb.shiftfield[j].first = 0;
+      pb.shiftfield[j].second = 0;
+      for (int k = 0; k < 5; k++)
+        pb.chipfield[j][k] = ((j + k) % 5) + 1;
+    }
+    playerboards.push_back(pb);
+  }
+
+  enum state {
+    STATE_BUCKETSEL,
+    STATE_CHIPSEL,
+    STATE_CHIPSHIFT
+  } state = STATE_BUCKETSEL;
+
+  // begin game!
+  int c;
+  int bucketsel = 2, chipsel = 2, shiftsel = 2;
+  while ((c = getch()) != 'q') {
+
+  statemachine:
+    // usleep(500000);
+    switch (state) {
+    case STATE_BUCKETSEL:
+      if (c == KEY_LEFT)
+        bucketsel--;
+      if (c == KEY_RIGHT)
+        bucketsel++;
+      if (c == KEY_ENTER || c == KEY_UP) {
+        state = STATE_CHIPSEL;
+        goto statemachine;
+      }
+      bucketsel = wrap(bucketsel, 0, 4);
+      draw_buckets(BKP_SELECT_BUCKET, bucketsel);
+      draw_playerboard(0);
+      break;
+    case STATE_CHIPSEL:
+      if (c == KEY_LEFT)
+        chipsel--;
+      if (c == KEY_RIGHT)
+        chipsel++;
+      if (c == KEY_DOWN || c == KEY_BACKSPACE) {
+        state = STATE_BUCKETSEL;
+        goto statemachine;
+      }
+      if (c == '\n') {
+        state = STATE_CHIPSHIFT;
+        goto statemachine;
+      }
+      chipsel = wrap(chipsel, 0, 4);
+      draw_buckets(BKP_SELECT_CHIPS, bucketsel, chipsel);
+      draw_playerboard(0);
+      break;
+    case STATE_CHIPSHIFT:
+      if (c == KEY_UP)
+        shiftsel--;
+      if (c == KEY_DOWN)
+        shiftsel++;
+
+      shiftsel = wrap(shiftsel, 0, 4);
+      // draw_buckets(BKP_SELECT_CHIPS, bucketsel, chipsel);
+      draw_buckets(BKP_NORMAL, bucketsel, chipsel);
+      draw_playerboard(0, shiftsel);
+      break;
+    }
+
+    // draw_playerboard(0);
+
+    // // das Spiel beginnt!
+    // //  for(int player = 1; player <= player_count; player++) {
+
+    //  }
+  }
+  endwin();
 }
