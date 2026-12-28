@@ -42,8 +42,6 @@ struct bucket {
 };
 bucket buckets[NUM_BUCKETS];
 
-enum bucketprint_mode { BKP_NORMAL, BKP_SELECT_BUCKET, BKP_SELECT_CHIPS };
-
 // leftover chips from bucket selection land in the pool
 // (which essentially acts as another bucket)
 vector<int> pool;
@@ -70,7 +68,7 @@ int wrap(int kX, int const kLowerBound, int const kUpperBound) {
   return kLowerBound + (kX - kLowerBound) % range_size;
 }
 
-void draw_buckets(bucketprint_mode mode, int bketsel, int chipsel = 0) {
+void draw_buckets(int bketsel, int chipsel = 0) {
   int yoffset = 1, xoffset = 2;
 
   // boxes around buckets + selector
@@ -90,7 +88,7 @@ void draw_buckets(bucketprint_mode mode, int bketsel, int chipsel = 0) {
                CHIP_CHARS[buckets[i].chips[j]]);
       attroff(COLOR_PAIR(buckets[i].chips[j] + 1));
 
-      if (mode == BKP_SELECT_CHIPS &&
+      if (state == STATE_CHIPSEL &&
           buckets[i].chips[j] == buckets[i].chips[chipsel] && bketsel == i) {
         if (j == chipsel) { // highlight pointer
           attron(COLOR_PAIR(7));
@@ -101,9 +99,9 @@ void draw_buckets(bucketprint_mode mode, int bketsel, int chipsel = 0) {
       } else
         mvaddstr(yoffset + 2, xoffset + 1 + (2 * j) + spc, "──");
     }
-    if (mode == BKP_SELECT_BUCKET && bketsel == i)
+    if (state == STATE_BUCKETSEL && bketsel == i)
       mvaddstr(yoffset + 3, xoffset + spc, "  ←^^^^^^→");
-    else if (mode == BKP_SELECT_CHIPS && bketsel == i)
+    else if (state == STATE_CHIPSEL && bketsel == i)
       mvaddstr(yoffset + 3, xoffset + spc, "   ^^^^^^ ");
     else
       mvaddstr(yoffset + 3, xoffset + spc, "          ");
@@ -239,6 +237,7 @@ void draw_helpbar(enum state gamestate) {
   }
 }
 
+
 int main() {
   int player_count = 0;
   while (player_count < 2) {
@@ -299,7 +298,7 @@ int main() {
         goto statemachine;
       }
       bucketsel = wrap(bucketsel, 0, 4);
-      draw_buckets(BKP_SELECT_BUCKET, bucketsel);
+      draw_buckets(bucketsel);
       draw_playerboard(0);
       break;
     case STATE_CHIPSEL:
@@ -316,7 +315,7 @@ int main() {
         goto statemachine;
       }
       chipsel = wrap(chipsel, 0, 4);
-      draw_buckets(BKP_SELECT_CHIPS, bucketsel, chipsel);
+      draw_buckets(bucketsel, chipsel);
       draw_playerboard(0);
       break;
     case STATE_CHIPSHIFT:
@@ -327,7 +326,7 @@ int main() {
 
       shiftsel = wrap(shiftsel, 0, 4);
       // draw_buckets(BKP_SELECT_CHIPS, bucketsel, chipsel);
-      draw_buckets(BKP_NORMAL, bucketsel, chipsel);
+      draw_buckets(bucketsel, chipsel);
       draw_playerboard(0, shiftsel);
       break;
     }
