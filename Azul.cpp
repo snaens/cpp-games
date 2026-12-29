@@ -52,6 +52,7 @@ vector<Chip> pool;
 // shiftfields have lengths in a gradient pattern from 1..5 and may only contain one tile type
 // for brevity shiftfields are inplemented with via "token * n_amount" (encoded as pair)
 struct playerboard {
+  pair<Chip, int> chip_buffer;
   pair<Chip, int> shiftfield[5];
   Chip chipfield[5][5]{};
 };
@@ -84,12 +85,14 @@ void draw_buckets(int bketsel, int chipsel = 0) {
 
     for (int j = 0; j < BUCKET_DEPTH; j++) {
       mvaddstr(yoffset, xoffset + 1 + (2 * j) + spc, "──");
-      attron(COLOR_PAIR(buckets[i].chips[j] + 1));
-      mvprintw(yoffset + 1, xoffset + 1 + (2 * j) + spc, "%s",
-               CHIP_CHARS[buckets[i].chips[j]]);
-      attroff(COLOR_PAIR(buckets[i].chips[j] + 1));
+      if (!buckets[i].is_empty) {
+        attron(COLOR_PAIR(buckets[i].chips[j] + 1));
+        mvprintw(yoffset + 1, xoffset + 1 + (2 * j) + spc, "%s",
+                 CHIP_CHARS[buckets[i].chips[j]]);
+        attroff(COLOR_PAIR(buckets[i].chips[j] + 1));
+      }
 
-      if (state == STATE_CHIPSEL &&
+      if (state == STATE_CHIPSEL && !buckets[i].is_empty &&
           buckets[i].chips[j] == buckets[i].chips[chipsel] && bketsel == i) {
         if (j == chipsel) { // highlight pointer
           attron(COLOR_PAIR(7));
@@ -100,8 +103,11 @@ void draw_buckets(int bketsel, int chipsel = 0) {
       } else
         mvaddstr(yoffset + 2, xoffset + 1 + (2 * j) + spc, "──");
     }
-    if (state == STATE_BUCKETSEL && bketsel == i)
+    if (state == STATE_BUCKETSEL && bketsel == i) {
+      attron(COLOR_PAIR(7));
       mvaddstr(yoffset + 3, xoffset + spc, "  ←^^^^^^→");
+      attroff(COLOR_PAIR(7));
+    }
     else if (state == STATE_CHIPSEL && bketsel == i)
       mvaddstr(yoffset + 3, xoffset + spc, "   ^^^^^^ ");
     else
@@ -109,21 +115,36 @@ void draw_buckets(int bketsel, int chipsel = 0) {
   }
 }
 
-//             ┌──┐ ┌──┬──┬──┬──┬──┐\n
-//             │%s│→│%s│%s│%s│%s│%s│\n
-//          ┌──┼──┤ ├──┼──┼──┼──┼──┤\n
-//          │%s│%s│→│%s│%s│%s│%s│%s│\n
-//       ┌──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
-//       │%s│%s│%s│→│%s│%s│%s│%s│%s│\n
-//    ┌──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
-//    │%s│%s│%s│%s│→│%s│%s│%s│%s│%s│\n
-// ┌──┼──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤\n
-// │%s│%s│%s│%s│%s│→│%s│%s│%s│%s│%s│\n
-// └──┴──┴──┴──┴──┘ └──┴──┴──┴──┴──┘\n
+//  ⁰↓
+//   ╭──╮        ┌──┐ ┌──┬──┬──┬──┬──┐
+//   │xx│x2      │%s│→│%s│%s│%s│%s│%s│
+//   ╰──╯     ┌──┼──┤ ├──┼──┼──┼──┼──┤
+//            │%s│%s│→│%s│%s│%s│%s│%s│
+//         ┌──┼──┼──┤ ├──┼──┼──┼──┼──┤
+//         │%s│%s│%s│→│%s│%s│%s│%s│%s│
+//      ┌──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤
+//      │%s│%s│%s│%s│→│%s│%s│%s│%s│%s│
+//   ┌──┼──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤
+// >>│%s│%s│%s│%s│%s│→│%s│%s│%s│%s│%s│
+//   └──┴──┴──┴──┴──┘ └──┴──┴──┴──┴──┘
 void draw_playerboard(int index, int select = -1) {
   int yoffset = 11, xoffset = 2;
   // board: 16c wide, 11c high
 
+  // buffer
+  if (state == STATE_CHIPSHIFT) {
+    attron(COLOR_PAIR(7));
+    mvprintw(yoffset + 0, xoffset, "╭──╮");
+    mvprintw(yoffset + 1, xoffset, "│  │x");
+    mvprintw(yoffset + 2, xoffset, "╰──╯");
+    mvprintw(yoffset + 1, xoffset + 5, "%c", '0' + (playerboards[index].chip_buffer.second));
+    attroff(COLOR_PAIR(7));
+    attron(COLOR_PAIR(playerboards[index].chip_buffer.first + 1));
+    mvprintw(yoffset + 1, xoffset + 1, "%s", CHIP_CHARS[playerboards[index].chip_buffer.first]);
+    attroff(COLOR_PAIR(playerboards[index].chip_buffer.first + 1));
+  }
+
+  // shift triangle
   for (int i = 0; i < 5; i++) // 5 shift rows
     for (int j = 0; j <= i; j++) { // i shift columns
       // shiftfield data columns
@@ -132,10 +153,11 @@ void draw_playerboard(int index, int select = -1) {
                  (i == 0) ? "──┐" : "──┤");
       else
         mvprintw(yoffset + (2 * i), xoffset + 13 - (3 * j), "──┼");
-      if (select == i)
-        mvprintw(yoffset + 1 + (2 * i), xoffset + 10 - (3 * j), " ➽");
-      else
-        mvprintw(yoffset + 1 + (2 * i), xoffset + 10 - (3 * j), "  ");
+      if (select == i) {
+        attron(COLOR_PAIR(7));
+        mvprintw(yoffset + 1 + (2 * i), xoffset + 10 - (3 * j), ">>");
+        attroff(COLOR_PAIR(7));
+      }
       mvprintw(yoffset + (2 * i), xoffset + 12 - (3 * j), "┌");
       mvprintw(yoffset + 1 + (2 * i), xoffset + 12 - (3 * j), "│  │");
       if (playerboards[index].shiftfield[i].first > 0) {
@@ -148,6 +170,7 @@ void draw_playerboard(int index, int select = -1) {
   // lazy fix
   mvprintw(yoffset + 10, xoffset, "└──┴──┴──┴──┴──┘");
 
+  // board
   for (int i = 0; i < 5; i++) // 5 data rows
     mvprintw(yoffset + 1 + (2 * i), xoffset + 16, "→");
 
@@ -239,7 +262,6 @@ void draw_helpbar(enum state gamestate) {
   }
 }
 
-
 int main() {
   int player_count = 0;
   while (player_count < 2) {
@@ -267,9 +289,11 @@ int main() {
   draw_bar(player_count);
 
   // zero all board data
-  for (auto &bucket : buckets)
+  for (auto &bucket : buckets) {
     for (auto &chip : bucket.chips)
       chip = rand() % 5 + 1;
+    bucket.is_empty = false;
+  }
 
   for (int i = 0; i < player_count; i++) {
     playerboard pb;
@@ -286,9 +310,9 @@ int main() {
   int c;
   int bucketsel = 2, chipsel = 2, shiftsel = 2;
   do {
-  statemachine:
-    clear();
-    // usleep(500000);
+statemachine:
+  clear();
+  usleep(50000);
   switch (state) {
     case STATE_BUCKETSEL:
       if (c == KEY_LEFT)
@@ -313,6 +337,18 @@ int main() {
         goto statemachine;
       }
       if (c == '\n' || c == ' ') {
+        // carry selected chips to buffer
+        // all others copy to pool
+        // then clear bucket
+        int counter = 0;
+        for (Chip chip: buckets[bucketsel].chips)
+          if (chip == buckets[bucketsel].chips[chipsel])
+            counter++;
+          else
+            pool.push_back(chip);
+        playerboards[0].chip_buffer = {buckets[bucketsel].chips[chipsel], counter};
+        buckets[bucketsel].is_empty = true;
+//        std::fill(buckets[bucketsel].chips, buckets[bucketsel].chips + BUCKET_DEPTH, 0);
         state = STATE_CHIPSHIFT;
         goto statemachine;
       }
@@ -327,7 +363,6 @@ int main() {
         shiftsel++;
 
       shiftsel = wrap(shiftsel, 0, 4);
-      // draw_buckets(BKP_SELECT_CHIPS, bucketsel, chipsel);
       draw_buckets(bucketsel, chipsel);
       draw_playerboard(0, shiftsel);
       break;
