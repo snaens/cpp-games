@@ -410,15 +410,15 @@ statemachine:
       if (c == KEY_DOWN)
         shiftsel++;
       if (c == ' ') {
-        if (playerboards[0].chip_buffer.amount > 0) {
           playerboards[0].shiftfield[shiftsel].chip = playerboards[0].chip_buffer.chip;
           playerboards[0].shiftfield[shiftsel].amount++;
           playerboards[0].chip_buffer.amount--;
-        } else {
-          state = STATE_TURNDONE;
-          goto statemachine;
-        }
       }
+      if (playerboards[0].chip_buffer.amount == 0) {
+        state = STATE_TURNDONE;
+        goto statemachine;
+      }
+
 
       shiftsel = wrap(shiftsel, 0, 4);
       draw_buckets(bucketsel, chipsel);
