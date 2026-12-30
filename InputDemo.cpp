@@ -28,6 +28,8 @@ struct gameboard {
 };
 gameboard board;
 
+WINDOW *board_win;
+WINDOW *board_debug;
 
 // Source - https://stackoverflow.com/a/707426
 // Posted by Lara Bailey, modified by community. See post 'Timeline' for change
@@ -44,24 +46,38 @@ int wrap(int kX, int const kLowerBound, int const kUpperBound) {
 
 void draw_welcome_screen() {
     string msg = "WELCOME!";
-	mvprintw(getmaxy(stdscr)/2, (getmaxx(stdscr) - msg.length())/2, "%s", msg);
+	mvprintw(getmaxy(stdscr)/2, (getmaxx(stdscr) - msg.length())/2, "%s", msg.c_str());
 }
 
 void draw_gameboard() {
-  int yoffset = 1, xoffset = 1;
-
-  mvprintw(board.y_coord, board.x_coord - cursor.length()/2 , "%s", cursor); 
+  werase(board_win);
+  box(board_win, 0, 0);
+  // +1 due to border
+  mvwprintw(board_win, board.y_coord + 1, board.x_coord + 1, "%s", cursor.c_str());
+  wrefresh(board_win);
 }
 
+
+void draw_debug(char ch) {
+  werase(board_debug);
+  box(board_debug, 0, 0);
+  mvwprintw(board_debug, 1, 1, "==DEBUG==");
+  mvwprintw(board_debug, 2, 1, "x: %d", board.x_coord);
+  mvwprintw(board_debug, 3, 1, "y: %d", board.y_coord);
+  mvwprintw(board_debug, 4, 1, "x(win): %d", board.x_coord + 1);
+  mvwprintw(board_debug, 5, 1, "y(win): %d", board.y_coord + 1);
+  mvwprintw(board_debug, 7, 1, "char in: %c", ch);
+  wrefresh(board_debug);
+}
 
 void draw_topbar() {
   string text = "Ncurses game input demo";
   string bar(getmaxx(stdscr) - text.length(), ' ');
-  bar.insert((getmaxx(stdscr) - text.length()) / 2, bar);
+  bar.insert((getmaxx(stdscr) - text.length()) / 2, text);
 
-  // attron(COLOR_PAIR(1));
-  mvprintw(0, 0, "%s", bar);
-  // attroff(COLOR_PAIR(1));
+  attron(COLOR_PAIR(1));
+  mvprintw(0, 0, "%s", bar.c_str());
+  attroff(COLOR_PAIR(1));
 }
 
 void draw_helpbar(enum state gamestate) {
@@ -118,6 +134,7 @@ int main() {
   setlocale(LC_ALL, ""); // fixes box chars
   initscr();
   raw();
+  // cbreak();
   keypad(stdscr, TRUE);
   noecho();
   curs_set(0);
@@ -127,37 +144,42 @@ int main() {
   init_pair(2, COLOR_BLACK, COLOR_GREEN);   // plane
 
   // init all board data
-  board.x_coord = getmaxx(stdscr) / 2;
-  board.y_coord = getmaxy(stdscr) / 2;
+  board_win = newwin(BOARD_HEIGHT +2, BOARD_WIDTH +2, 2, 1); // +2 for border
+  board.x_coord = getmaxx(board_win) / 2;
+  board.y_coord = getmaxy(board_win) / 2;
+  board_debug = newwin(9, 13, 2, 3 + BOARD_WIDTH);
 
   // begin game!
 statemachine:
   int c = 0;
   do {
+    refresh();
     draw_topbar();
     draw_helpbar(state);
+    switch (state) {
+      case STATE_WELCOME:
+        if (c == '\n' || c == ' ' || c == KEY_UP) {
+          state = STATE_FLY;
+          goto statemachine; // immediately redray next scene - otherwise user must press keys twice to draw new scene
+        }
+        draw_welcome_screen();
+        break;
+      case STATE_FLY:
+        if (c == KEY_LEFT)
+          board.x_coord = wrap(--board.x_coord, 0, BOARD_WIDTH -1);
+        if (c == KEY_RIGHT)
+          board.x_coord = wrap(++board.x_coord, 0, BOARD_WIDTH -1);
+        if (c == KEY_UP)
+          board.y_coord = wrap(--board.y_coord, 0, BOARD_HEIGHT -1);
+        if (c == KEY_DOWN)
+          board.y_coord = wrap(++board.y_coord, 0, BOARD_HEIGHT -1);      
+        draw_gameboard();
+        draw_debug(c);
+        break;
+    }
+    c = getch();
     clear();
-    // usleep(50000);
-    // switch (state) {
-    //   case STATE_WELCOME:
-    //     if (c == '\n' || c == ' ' || c == KEY_UP)
-    //       state = STATE_FLY;
-    //     draw_welcome_screen();
-    //     break;
-    //   case STATE_FLY:
-    //     if (c == KEY_LEFT)
-    //       board.x_coord = wrap(--board.x_coord, 0, BOARD_WIDTH);
-    //     if (c == KEY_RIGHT)
-    //       board.x_coord = wrap(++board.x_coord, 0, BOARD_WIDTH);
-    //     if (c == KEY_DOWN)
-    //       board.y_coord = wrap(--board.x_coord, 0, BOARD_HEIGHT);
-    //     if (c == KEY_UP)
-    //       board.y_coord = wrap(++board.x_coord, 0, BOARD_HEIGHT);
-    //     draw_gameboard();
-    //     break;
-    // }
-    // 
-  } while ((c = getch()) != 'q');
+  } while (c != 'q');
 
   // shutdown
   endwin();
