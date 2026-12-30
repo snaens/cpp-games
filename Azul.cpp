@@ -17,7 +17,6 @@
  */
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <ctime>
 #include <cmath>
 #include <ncurses.h>
@@ -29,7 +28,7 @@ using namespace std;
 
 #define NUM_BUCKETS 5
 #define BUCKET_DEPTH 5
-constexpr char *CHIP_CHARS[6] = {"  ", "()", "∇Δ", "≪≫", "::", "⟨⟩"};
+const string CHIP_CHARS[6] = {"  ", "()", "∇Δ", "≪≫", "::", "⟨⟩"};
 typedef int Chip;
 
 // player action states
@@ -120,7 +119,7 @@ void draw_buckets(int bketsel, int chipsel = 0) {
       if (!buckets[i].is_empty) {
         attron(COLOR_PAIR(buckets[i].chips[j] + 1));
         mvprintw(y + yoffset + 1, xoffset + 1 + (2 * j) + x, "%s",
-                 CHIP_CHARS[buckets[i].chips[j]]);
+                 CHIP_CHARS[buckets[i].chips[j]].c_str());
         attroff(COLOR_PAIR(buckets[i].chips[j] + 1));
       }
 
@@ -173,7 +172,7 @@ void draw_playerboard(int index, int select = -1) {
     mvprintw(yoffset + 1, xoffset + 5, "%c", '0' + (playerboards[index].chip_buffer.amount));
     attroff(COLOR_PAIR(7));
     attron(COLOR_PAIR(playerboards[index].chip_buffer.chip + 1));
-    mvprintw(yoffset + 1, xoffset + 1, "%s", CHIP_CHARS[playerboards[index].chip_buffer.chip]);
+    mvprintw(yoffset + 1, xoffset + 1, "%s", CHIP_CHARS[playerboards[index].chip_buffer.chip].c_str());
     attroff(COLOR_PAIR(playerboards[index].chip_buffer.chip + 1));
   }
 
@@ -196,7 +195,7 @@ void draw_playerboard(int index, int select = -1) {
       if (playerboards[index].shiftfield[i].amount > j) {
         attron(COLOR_PAIR(playerboards[index].shiftfield[i].chip + 1));
         mvprintw(yoffset + 1 + (2 * i), xoffset + 13 - (3 * j), "%s",
-                 CHIP_CHARS[playerboards[index].shiftfield[i].chip]);
+                 CHIP_CHARS[playerboards[index].shiftfield[i].chip].c_str());
         attroff(COLOR_PAIR(playerboards[index].shiftfield[i].chip + 1));
       }
     }
@@ -216,7 +215,7 @@ void draw_playerboard(int index, int select = -1) {
       if (playerboards[index].chipfield[i][j] > 0) {
         attron(A_DIM | COLOR_PAIR(playerboards[index].chipfield[i][j] + 1));
         mvprintw(yoffset + 1 + (2 * i), xoffset + 18 + (3 * j), "%s",
-                 CHIP_CHARS[playerboards[index].chipfield[i][j]]);
+                 CHIP_CHARS[playerboards[index].chipfield[i][j]].c_str());
         attroff(A_DIM | COLOR_PAIR(playerboards[index].chipfield[i][j] + 1));
       }
     }
