@@ -11,8 +11,8 @@
 using namespace std;
 
 // CONSTANTS
-#define BOARD_HEIGHT 40
-#define BOARD_WIDTH 40
+#define BOARD_HEIGHT 30
+#define BOARD_WIDTH 30
 const string cursor = "Δ";
 
 // DATA(-TYPES)
@@ -29,7 +29,7 @@ struct gameboard {
 gameboard board;
 
 WINDOW *board_win;
-WINDOW *board_debug;
+WINDOW *debug_win;
 
 // Source - https://stackoverflow.com/a/707426
 // Posted by Lara Bailey, modified by community. See post 'Timeline' for change
@@ -59,15 +59,15 @@ void draw_gameboard() {
 
 
 void draw_debug(char ch) {
-  werase(board_debug);
-  box(board_debug, 0, 0);
-  mvwprintw(board_debug, 1, 1, "==DEBUG==");
-  mvwprintw(board_debug, 2, 1, "x: %d", board.x_coord);
-  mvwprintw(board_debug, 3, 1, "y: %d", board.y_coord);
-  mvwprintw(board_debug, 4, 1, "x(win): %d", board.x_coord + 1);
-  mvwprintw(board_debug, 5, 1, "y(win): %d", board.y_coord + 1);
-  mvwprintw(board_debug, 7, 1, "char in: %c", ch);
-  wrefresh(board_debug);
+  werase(debug_win);
+  box(debug_win, 0, 0);
+  mvwprintw(debug_win, 1, 1, "==DEBUG==");
+  mvwprintw(debug_win, 2, 1, "x: %d", board.x_coord);
+  mvwprintw(debug_win, 3, 1, "y: %d", board.y_coord);
+  mvwprintw(debug_win, 4, 1, "x(win): %d", board.x_coord + 1);
+  mvwprintw(debug_win, 5, 1, "y(win): %d", board.y_coord + 1);
+  mvwprintw(debug_win, 7, 1, "char in: %c", ch);
+  wrefresh(debug_win);
 }
 
 void draw_topbar() {
@@ -128,6 +128,14 @@ void draw_helpbar(enum state gamestate) {
   }
 }
 
+void reset_graphics() {
+  delwin(board_win);
+  delwin(debug_win);
+
+  board_win = newwin(BOARD_HEIGHT +2, BOARD_WIDTH +2, 2, 1); // +2 for border
+  debug_win = newwin(9, 13, 2, 3 + BOARD_WIDTH);
+}
+
 int main() {
   srand(time(nullptr));
 
@@ -143,16 +151,22 @@ int main() {
   init_pair(1, COLOR_BLACK, COLOR_WHITE);   // inverted
   init_pair(2, COLOR_BLACK, COLOR_GREEN);   // plane
 
-  // init all board data
-  board_win = newwin(BOARD_HEIGHT +2, BOARD_WIDTH +2, 2, 1); // +2 for border
+  // init graphics
+  reset_graphics();
+
+  // init game data
   board.x_coord = getmaxx(board_win) / 2;
   board.y_coord = getmaxy(board_win) / 2;
-  board_debug = newwin(9, 13, 2, 3 + BOARD_WIDTH);
 
   // begin game!
 statemachine:
   int c = 0;
+  int lastmaxx = getmaxx(stdscr), lastmaxy = getmaxy(stdscr);
   do {
+    // if the terminal is resized, ncurses stretches to match
+    // this however stretches windows, thus distorting the window box
+    if (getmaxx(stdscr) != lastmaxx || getmaxy(stdscr) != lastmaxy)
+      reset_graphics();
     refresh();
     draw_topbar();
     draw_helpbar(state);
