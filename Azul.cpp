@@ -149,15 +149,15 @@ void draw_buckets(int bketsel, int chipsel = 0) {
 
 //  ⁰↓
 //   ╭──╮        ┌──┐ ┌──┬──┬──┬──┬──┐
-//   │xx│x2      │%s│→│%s│%s│%s│%s│%s│
+//   │xx│x2      │xx│→│11│22│33│44│55│
 //   ╰──╯     ┌──┼──┤ ├──┼──┼──┼──┼──┤
-//            │%s│%s│→│%s│%s│%s│%s│%s│
+//            │xx│xx│→│55│11│22│33│44│
 //         ┌──┼──┼──┤ ├──┼──┼──┼──┼──┤
-//         │%s│%s│%s│→│%s│%s│%s│%s│%s│
+//         │xx│xx│xx│→│44│55│11│22│33│
 //      ┌──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤
-//      │%s│%s│%s│%s│→│%s│%s│%s│%s│%s│
+//      │xx│xx│xx│xx│→│33│44│55│11│22│
 //   ┌──┼──┼──┼──┼──┤ ├──┼──┼──┼──┼──┤
-// >>│%s│%s│%s│%s│%s│→│%s│%s│%s│%s│%s│
+// >>│xx│xx│xx│xx│xx│→│22│33│44│55│11│
 //   └──┴──┴──┴──┴──┘ └──┴──┴──┴──┴──┘
 void draw_playerboard(int index, int select = -1) {
   int yoffset = 11, xoffset = 2;
@@ -212,11 +212,19 @@ void draw_playerboard(int index, int select = -1) {
     for (int j = 0; j < 5; j++) {
       // chipfield data columns
       mvprintw(yoffset + 1 + (2 * i), xoffset + 17 + (3 * j), "│  │");
+
+      // fill board with background pattern
+      attron(A_DIM);
+      mvprintw(yoffset + 1 + (2 * i), xoffset + 18 + (3 * j), "%s",
+               CHIP_CHARS[wrap(i + j, 0, 4) + 1].c_str());
+      attroff(A_DIM);
+
+      // fill board with data
       if (playerboards[index].chipfield[i][j] > 0) {
-        attron(A_DIM | COLOR_PAIR(playerboards[index].chipfield[i][j] + 1));
+        attron(COLOR_PAIR(playerboards[index].chipfield[i][j] + 1));
         mvprintw(yoffset + 1 + (2 * i), xoffset + 18 + (3 * j), "%s",
                  CHIP_CHARS[playerboards[index].chipfield[i][j]].c_str());
-        attroff(A_DIM | COLOR_PAIR(playerboards[index].chipfield[i][j] + 1));
+        attroff(COLOR_PAIR(playerboards[index].chipfield[i][j] + 1));
       }
     }
   }
@@ -342,7 +350,7 @@ int main() {
       pb.shiftfield[j].chip = 0;
       pb.shiftfield[j].amount = 0;
       for (int k = 0; k < 5; k++)
-        pb.chipfield[j][k] = ((j + k) % 5) + 1;
+        pb.chipfield[j][k] = 0;
     }
     playerboards.push_back(pb);
   }
